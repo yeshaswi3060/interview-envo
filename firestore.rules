@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to check if user owns the document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Interviews collection
+    match /interviews/{interviewId} {
+      // Allow authenticated users to create interviews
+      allow create: if isAuthenticated() 
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.candidateName is string
+                    && request.resource.data.role is string
+                    && request.resource.data.level is string;
+      
+      // Allow owner to read and update their own interviews
+      allow read, update: if isOwner(resource.data.userId);
+      
+      // Allow PUBLIC read access for shareable interview links
+      // Candidates can view interview details via the link
+      allow get: if true;
+      
+      // Allow ANYONE to update ONLY the candidateStatus field
+      // This enables tracking link clicks and downloads without candidate auth
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['candidateStatus']);
+      
+      // Allow owner to delete their interviews
+      allow delete: if isOwner(resource.data.userId);
+    }
+    
+    // Users collection
+    match /users/{userId} {
+      allow read, write: if isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Default: deny all other access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
